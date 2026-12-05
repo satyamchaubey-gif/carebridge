@@ -17,7 +17,7 @@ COPY index.html vite.config.js ./
 COPY scripts ./scripts
 COPY public ./public
 COPY src ./src
-RUN SKIP_GG_DOWNLOAD=1 NODE_ENV=development npm run build
+RUN SKIP_GG_DOWNLOAD=1 NODE_ENV=production npm run build
 
 FROM node:22-bookworm-slim AS runtime
 WORKDIR /app
