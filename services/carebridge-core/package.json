@@ -1,0 +1,23 @@
+{
+  "name": "carebridge-core",
+  "version": "1.0.0",
+  "description": "CareBridge Regional Healthcare Coordination Graftcode Service",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "graftcode-context": "^1.0.0",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6",
+    "@types/jsonwebtoken": "^9.0.9",
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.11",
+    "typescript": "^5.7.2"
+  }
+}

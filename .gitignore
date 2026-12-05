@@ -20,6 +20,7 @@ yarn-debug.log*
 yarn-error.log*
 *.log
 /tmp/
+.graftcode/
 
 # OS and Editor files
 .DS_Store

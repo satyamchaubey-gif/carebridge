@@ -9,12 +9,13 @@ import {
   SlidersHorizontal, Sparkles, Stethoscope, TrendingUp, Users, X, Zap,
   Ambulance, BedDouble, CircleAlert, RefreshCw, ClipboardList, Radio,
   PanelLeftClose, ArrowRight, ExternalLink, Gauge, CircleDot, MapPinned,
-  Shield, CheckCheck, Send, AlertTriangle, UserCheck, Eye, LogIn, KeyRound, Globe, Layers, User
+  Shield, CheckCheck, Send, AlertTriangle, UserCheck, Eye, LogIn, KeyRound, Globe, Layers, User, Cpu
 } from 'lucide-react';
 import { api, realtime } from './api.js';
 import RealLeafletMap from './RealLeafletMap.jsx';
 import LoginPortal from './LoginPortal.jsx';
 import PublicSosModal from './PublicSosModal.jsx';
+import GraftEngineView from './GraftEngineView.jsx';
 import './styles.css';
 
 // ---------------------------------------------------------------------------
@@ -32,16 +33,134 @@ function ThreeMap({ hospitals, selected, onSelect }) {
     const mount = mountRef.current;
     if (!mount) return;
 
+    const w = mount.clientWidth || 640;
+    const h = mount.clientHeight || 420;
+    const probe = document.createElement('canvas');
+    const hasWebGL = Boolean(
+      probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl')
+    );
+
+    let renderer = null;
+    if (hasWebGL) {
+      try {
+        renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+      } catch {
+        renderer = null;
+      }
+    }
+
+    if (!renderer) {
+      // Fallback 2D interactive tactical radar when WebGL context is unavailable
+      const canvas = document.createElement('canvas');
+      const dprInit = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(w * dprInit);
+      canvas.height = Math.floor(h * dprInit);
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      canvas.style.display = 'block';
+      mount.appendChild(canvas);
+      const ctx = canvas.getContext('2d');
+      let frame2d = 0;
+      let sweep = 0;
+
+      const project = (hx, hz, cw, ch) => ({
+        px: cw / 2 + ((hx || 0) / 8) * (cw * 0.42),
+        py: ch / 2 + ((hz || 0) / 6) * (ch * 0.42),
+      });
+
+      const onCanvasClick = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        for (const hosp of hospitals) {
+          const { px, py } = project(hosp.x, hosp.z, rect.width, rect.height);
+          if (Math.hypot(cx - px, cy - py) <= 18) {
+            selectRef.current(hosp.id);
+            break;
+          }
+        }
+      };
+      canvas.addEventListener('click', onCanvasClick);
+
+      const draw2d = () => {
+        frame2d = requestAnimationFrame(draw2d);
+        if (!ctx) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cw = canvas.clientWidth || w;
+        const ch = canvas.clientHeight || h;
+        if (canvas.width !== Math.floor(cw * dpr) || canvas.height !== Math.floor(ch * dpr)) {
+          canvas.width = Math.floor(cw * dpr);
+          canvas.height = Math.floor(ch * dpr);
+        }
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.fillStyle = '#060910';
+        ctx.fillRect(0, 0, cw, ch);
+
+        const cx = cw / 2;
+        const cy = ch / 2;
+        const maxR = Math.min(cw, ch) * 0.44;
+        ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+        ctx.lineWidth = 1;
+        for (let r = 1; r <= 4; r++) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, (maxR * r) / 4, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.moveTo(cx - maxR, cy);
+        ctx.lineTo(cx + maxR, cy);
+        ctx.moveTo(cx, cy - maxR);
+        ctx.lineTo(cx, cy + maxR);
+        ctx.stroke();
+
+        sweep = (sweep + 0.025) % (Math.PI * 2);
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(sweep) * maxR, cy + Math.sin(sweep) * maxR);
+        ctx.stroke();
+
+        ctx.fillStyle = '#0ea5e9';
+        ctx.beginPath();
+        ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        hospitals.forEach((hosp) => {
+          const { px, py } = project(hosp.x, hosp.z, cw, ch);
+          const color = hosp.status === 'Available' ? '#10b981' : hosp.status === 'Limited' ? '#f59e0b' : '#64748b';
+          const isSel = hosp.id === selectedRef.current;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = isSel ? 2.5 : 1.5;
+          ctx.beginPath();
+          ctx.arc(px, py, isSel ? 13 : 9, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(px, py, isSel ? 6 : 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      };
+      draw2d();
+
+      return () => {
+        cancelAnimationFrame(frame2d);
+        canvas.removeEventListener('click', onCanvasClick);
+        if (canvas.parentNode === mount) mount.removeChild(canvas);
+      };
+    }
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#060910');
 
-    const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / mount.clientHeight, 0.1, 100);
+    const camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
     camera.position.set(7.5, 9.5, 11);
     camera.lookAt(0, 0, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.setSize(w, h);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     mount.appendChild(renderer.domElement);
 
@@ -52,7 +171,7 @@ function ThreeMap({ hospitals, selected, onSelect }) {
     keyLight.position.set(5, 10, 6);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xe11d48, 1.0);
+    const fillLight = new THREE.DirectionalLight(0x0ea5e9, 1.0);
     fillLight.position.set(-6, 4, -4);
     scene.add(fillLight);
 
@@ -135,9 +254,9 @@ function ThreeMap({ hospitals, selected, onSelect }) {
     });
 
     const beaconMat = new THREE.MeshStandardMaterial({
-      color: '#e11d48',
-      emissive: '#be123c',
-      emissiveIntensity: 1.4,
+      color: '#0ea5e9',
+      emissive: '#0284c7',
+      emissiveIntensity: 1.3,
       metalness: 0.5,
     });
     const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.8, 16), beaconMat);
@@ -146,7 +265,7 @@ function ThreeMap({ hospitals, selected, onSelect }) {
 
     const beaconRing1 = new THREE.Mesh(
       new THREE.TorusGeometry(0.48, 0.022, 12, 48),
-      new THREE.MeshBasicMaterial({ color: '#f43f5e', transparent: true, opacity: 0.75 })
+      new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.75 })
     );
     beaconRing1.rotation.x = Math.PI / 2;
     beaconRing1.position.y = 0.05;
@@ -230,8 +349,7 @@ function ThreeMap({ hospitals, selected, onSelect }) {
   return (
     <div className="three-map" ref={mountRef}>
       <div className="map-overlay top">
-        <span className="live-dot"></span> <b>NCR 3D CYBER RADAR</b>{' '}
-        <span className="mono">• REAL-TIME POSTGRESQL 18 MESH</span>
+        <span className="live-dot"></span> <b>NCR 3D RADAR</b>
       </div>
       <div className="map-overlay bottom">
         <span>
@@ -261,7 +379,6 @@ function App() {
   const [requests, setRequests] = useState([]);
   const [referrals, setReferrals] = useState([]);
   const [pulse, setPulse] = useState([]);
-  const [auditLogs, setAuditLogs] = useState([]);
   const [users, setUsers] = useState([]);
   const [analytics, setAnalytics] = useState(null);
 
@@ -297,32 +414,16 @@ function App() {
   // -------------------------------------------------------------------------
   const loadData = useCallback(async () => {
     try {
-      const [hospData, reqData, refData, pulseData, anaData] = await Promise.all([
-        api.getHospitals({ dataMode }),
-        api.getRequests({ dataMode }),
-        api.getReferrals({ dataMode }),
-        api.getPulse(),
-        api.getAnalytics({ dataMode }),
-      ]);
-
-      if (hospData?.hospitals) setHospitals(hospData.hospitals);
-      if (reqData?.requests) setRequests(reqData.requests);
-      if (refData?.referrals) setReferrals(refData.referrals);
-      if (pulseData?.pulse) setPulse(pulseData.pulse);
-      if (anaData) setAnalytics(anaData);
+      const snap = await api.getDashboardSnapshot({ dataMode });
+      if (snap?.hospitals) setHospitals(snap.hospitals);
+      if (snap?.requests) setRequests(snap.requests);
+      if (snap?.referrals) setReferrals(snap.referrals);
+      if (snap?.pulse) setPulse(snap.pulse);
+      if (snap?.analytics) setAnalytics(snap.analytics);
     } catch (err) {
       console.error('Data loading error:', err);
     }
   }, [dataMode]);
-
-  const loadAuditLogs = useCallback(async () => {
-    try {
-      const res = await api.getAuditLogs({ limit: 40 });
-      if (res?.logs) setAuditLogs(res.logs);
-    } catch (err) {
-      console.error('Audit load error:', err);
-    }
-  }, []);
 
   const loadUsers = useCallback(async () => {
     try {
@@ -344,70 +445,26 @@ function App() {
     setCurrentUser(null);
   }, []);
 
-  // Load audit logs and users when tabs active
+  // Load users when Team access tab active
   useEffect(() => {
     if (!isAuthenticated) return;
     if (active === 'Team access') loadUsers();
-    if (active === 'Settings' || active === 'Analytics') loadAuditLogs();
-  }, [active, isAuthenticated, loadUsers, loadAuditLogs]);
+  }, [active, isAuthenticated, loadUsers]);
 
   // -------------------------------------------------------------------------
-  // WebSocket Real-Time Synchronization
+  // Live Graftcode Hypertube Synchronization
   // -------------------------------------------------------------------------
   useEffect(() => {
     if (!isAuthenticated) return;
     const unsubscribe = realtime.subscribe((event) => {
       if (!event || !event.type) return;
-
-      if (event.type === 'HOSPITAL_UPDATED') {
-        const updated = event.payload;
-        setHospitals((prev) =>
-          prev.map((h) => (h.id === updated.id ? { ...h, ...updated } : h))
-        );
-      } else if (event.type === 'REQUEST_CREATED') {
-        const newReq = event.payload;
-        setRequests((prev) => [newReq, ...prev]);
-        notify(`⚡ Emergency Alert: ${newReq.id} (${newReq.urgency})`);
-      } else if (event.type === 'REQUEST_UPDATED') {
-        const { id, status, matchedHospitalId } = event.payload;
-        setRequests((prev) =>
-          prev.map((r) =>
-            r.id === id
-              ? {
-                  ...r,
-                  status: status || r.status,
-                  matchId: matchedHospitalId || r.matchId,
-                }
-              : r
-          )
-        );
-      } else if (event.type === 'REFERRAL_CREATED') {
-        const newRef = event.payload;
-        setReferrals((prev) => [newRef, ...prev]);
-        notify(`Transfer Dispatched: ${newRef.id} -> ${newRef.toHospitalName}`);
-      } else if (event.type === 'REFERRAL_UPDATED') {
-        const { id, status } = event.payload;
-        setReferrals((prev) =>
-          prev.map((ref) => (ref.id === id ? { ...ref, status } : ref))
-        );
-      } else if (event.type === 'ACTIVITY_LOGGED') {
-        const item = event.payload;
-        setPulse((prev) => [
-          {
-            id: item.id,
-            title: item.action.replace(/_/g, ' '),
-            desc: `${item.userName} (${item.userRole})`,
-            time: new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            color: 'green',
-            icon: 'CheckCircle2',
-          },
-          ...prev.slice(0, 7),
-        ]);
+      if (event.type === 'GRAFT_SYNC_TICK') {
+        loadData();
       }
     });
 
     return unsubscribe;
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadData]);
 
   const handleLoginSuccess = (user) => {
     setCurrentUser(user);
@@ -423,6 +480,7 @@ function App() {
     api.logout();
     setCurrentUser(null);
     setIsAuthenticated(false);
+    setActive('Overview');
     notify('Logged out from CareBridge command session.');
   };
 
@@ -431,6 +489,9 @@ function App() {
       const res = await api.switchPersona(role);
       if (res?.user) {
         setCurrentUser(res.user);
+        if (res.user.hospitalId) {
+          setSelected(res.user.hospitalId);
+        }
         notify(`Switched active profile to ${res.user.fullName} (${res.user.role})`);
         loadData();
       }
@@ -586,7 +647,7 @@ function App() {
               CareBridge<span>.</span>
             </div>
             <div className="brand-sub">
-              {isHospitalStaff ? 'FACILITY RECEPTION DESK' : 'REGIONAL DISPATCH MESH'}
+              {isHospitalStaff ? 'FACILITY RECEPTION DESK' : 'REGIONAL DISPATCH'}
             </div>
           </div>
           <button className="mobile-close" onClick={() => setMobileNav(false)}>
@@ -607,40 +668,6 @@ function App() {
                 : 'Regional Command Center'}
             </small>
           </div>
-          <ChevronDown size={14} />
-        </div>
-
-        {/* Quick Portal Gateway Switcher */}
-        <div className="role-switcher-bar">
-          <span>DESK:</span>
-          <button
-            className={`role-btn ${currentUser.role === 'coordinator' ? 'active' : ''}`}
-            onClick={() => switchRole('coordinator')}
-            title="System Coordinator (Full regional dispatch & override)"
-          >
-            Coord
-          </button>
-          <button
-            className={`role-btn ${currentUser.role === 'hospital_staff' ? 'active' : ''}`}
-            onClick={() => switchRole('hospital_staff')}
-            title="Hospital Facility Staff"
-          >
-            Hosp
-          </button>
-          <button
-            className={`role-btn ${currentUser.role === 'paramedic' ? 'active' : ''}`}
-            onClick={() => switchRole('paramedic')}
-            title="Paramedic EMT (Field Emergency Intake)"
-          >
-            EMT
-          </button>
-          <button
-            className={`role-btn ${currentUser.role === 'auditor' ? 'active' : ''}`}
-            onClick={() => switchRole('auditor')}
-            title="Clinical Auditor (Compliance & Audit Logs)"
-          >
-            Audit
-          </button>
         </div>
 
         <div className="nav-label">
@@ -659,7 +686,7 @@ function App() {
               <Icon size={18} />
               <span>{label}</span>
               {label === 'Referrals' && isHospitalStaff && myInboundReferrals.length > 0 && (
-                <i className="nav-count" style={{ background: 'var(--accent-crimson)', color: '#fff' }}>
+                <i className="nav-count" style={{ background: 'rgba(14, 165, 233, 0.2)', borderColor: 'rgba(14, 165, 233, 0.38)', color: '#7dd3fc' }}>
                   {myInboundReferrals.length} Inbound
                 </i>
               )}
@@ -695,43 +722,32 @@ function App() {
             <span>Team access</span>
           </button>
           <button
-            className={`nav-item ${active === 'Settings' ? 'active' : ''}`}
+            className={`nav-item ${active === 'Graftcode Engine' ? 'active' : ''}`}
             onClick={() => {
-              setActive('Settings');
+              setActive('Graftcode Engine');
               setMobileNav(false);
             }}
           >
-            <Settings2 size={18} />
-            <span>Settings</span>
+            <Cpu size={18} />
+            <span>Graftcode Engine</span>
           </button>
         </nav>
 
         <div className="sidebar-bottom">
-          {/* Profile & Logout Action */}
-          <div className="profile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <div className="avatar">{currentUser.avatarInitials || 'CB'}</div>
-              <div className="profile-meta">
-                <b>{currentUser.fullName}</b>
-                <small>
-                  {currentUser.role === 'coordinator'
-                    ? 'Lead Dispatcher'
-                    : isHospitalStaff
-                    ? `${currentUser.hospitalName || 'Facility Desk'}`
-                    : currentUser.role === 'paramedic'
-                    ? 'Field Paramedic'
-                    : 'Clinical Auditor'}
-                </small>
-              </div>
+          <div className="profile" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="avatar">{currentUser.avatarInitials || 'CB'}</div>
+            <div className="profile-meta">
+              <b>{currentUser.fullName}</b>
+              <small>
+                {currentUser.role === 'coordinator'
+                  ? 'Lead Dispatcher'
+                  : isHospitalStaff
+                  ? `${currentUser.hospitalName || 'Facility Desk'}`
+                  : currentUser.role === 'paramedic'
+                  ? 'Field Paramedic'
+                  : 'Clinical Auditor'}
+              </small>
             </div>
-            <button
-              onClick={handleLogout}
-              className="square-btn"
-              title="Sign Out to Portal Gateway"
-              style={{ width: '32px', height: '32px', color: 'var(--accent-crimson)' }}
-            >
-              <LogOut size={16} />
-            </button>
           </div>
         </div>
       </aside>
@@ -764,26 +780,19 @@ function App() {
             <button
               onClick={() => setShowSosModal(true)}
               className="btn btn-primary"
-              style={{ height: '34px', fontSize: '11px', padding: '0 12px', background: 'linear-gradient(135deg, #ef4444, #b91c1c)', boxShadow: '0 0 15px rgba(239, 68, 68, 0.4)' }}
+              style={{ height: '34px', fontSize: '11px', padding: '0 12px', background: 'linear-gradient(135deg, #f43f5e, #e11d48)', boxShadow: '0 3px 12px rgba(244, 63, 94, 0.28)' }}
             >
-              <Siren size={14} /> 🚨 SOS AMBULANCE
+              <Siren size={14} /> SOS Ambulance
             </button>
 
             <button
               className="btn btn-quiet"
               onClick={handleLogout}
-              style={{ height: '34px', fontSize: '11px', padding: '0 10px', gap: '6px' }}
+              style={{ height: '34px', fontSize: '11px', padding: '0 12px', gap: '6px' }}
               title="Sign Out to Portal Gateway"
             >
               <LogOut size={13} /> Exit Desk
             </button>
-
-            <div
-              className="top-avatar"
-              title={`Logged in as ${currentUser.fullName} (${currentUser.role})`}
-            >
-              {currentUser.avatarInitials || 'CB'}
-            </div>
           </div>
         </header>
 
@@ -791,11 +800,6 @@ function App() {
         <div className="content">
           <div className="page-heading">
             <div>
-              <div className="eyebrow">
-                <span className="eyebrow-line"></span> SATURDAY, 14 NOVEMBER 2026{' '}
-                <span className="eyebrow-dot">/</span>{' '}
-                {isHospitalStaff ? 'FACILITY EMERGENCY ADMISSION WARD' : 'NCR HIGH-PRIORITY COMMAND'}
-              </div>
               <h1>
                 {active === 'Overview'
                   ? isHospitalStaff
@@ -805,17 +809,14 @@ function App() {
               </h1>
               <p>
                 {isHospitalStaff
-                  ? `Dedicated facility dashboard for ${currentUser.hospitalName}. Monitor incoming ambulances, accept referrals, and manage bed capacity.`
+                  ? `Monitor incoming ambulances, accept referrals, and manage bed capacity for ${currentUser.hospitalName}.`
                   : active === 'Overview'
-                  ? 'Real-time telemetry, emergency case triage, and dynamic regional hospital routing.'
-                  : `Monitor and coordinate ${active.toLowerCase()} across the CareBridge healthcare infrastructure.`}
+                  ? 'Real-time emergency triage, hospital capacity, and regional dispatch coordination.'
+                  : `Manage ${active.toLowerCase()} across the CareBridge healthcare network.`}
               </p>
             </div>
 
             <div className="heading-actions">
-              <button className="btn btn-quiet" onClick={loadData}>
-                <RefreshCw size={15} /> Refresh
-              </button>
               {currentUser.role !== 'auditor' && (
                 <button className="btn btn-primary" onClick={() => setRequestModal(true)}>
                   <Plus size={16} /> New Emergency Case
@@ -829,9 +830,9 @@ function App() {
             <>
               {/* If Hospital Staff: Clean Dedicated Facility Metrics & Inbound Alert Box */}
               {isHospitalStaff && (
-                <div style={{ background: 'rgba(225, 29, 72, 0.08)', border: '1px solid rgba(225, 29, 72, 0.3)', borderRadius: '12px', padding: '18px 22px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+                <div style={{ background: 'rgba(14, 165, 233, 0.08)', border: '1px solid rgba(14, 165, 233, 0.25)', borderRadius: '12px', padding: '18px 22px', marginBottom: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
                   <div>
-                    <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--accent-crimson)', fontWeight: 700 }}>
+                    <span style={{ fontSize: '11px', fontFamily: 'var(--font-mono)', color: 'var(--accent-cyan)', fontWeight: 700 }}>
                       INBOUND AMBULANCE TRANSFERS FOR {myHospital.name.toUpperCase()}
                     </span>
                     <h3 style={{ fontSize: '18px', color: '#fff', margin: '4px 0 2px' }}>
@@ -883,14 +884,14 @@ function App() {
                   icon={Hospital}
                   label="REGIONAL HOSPITALS"
                   value={String(analytics?.summary?.totalHospitals ?? hospitals.length).padStart(2, '0')}
-                  delta="NCR Mesh Nodes"
+                  delta="Active Facilities"
                   trend="neutral"
                 />
                 <Metric
                   icon={BedDouble}
                   label={isHospitalStaff ? "MY BEDS AVAILABLE" : "TOTAL CRITICAL BEDS"}
                   value={String(isHospitalStaff ? myHospital.beds : analytics?.summary?.availableBeds ?? 83).padStart(2, '0')}
-                  delta="PostgreSQL Synced"
+                  delta="Ready Across Network"
                   trend="up"
                 />
                 <Metric
@@ -907,11 +908,8 @@ function App() {
                 <div className="panel network-panel">
                   <div className="panel-head">
                     <div>
-                      <div className="section-kicker">GEOSPATIAL TOPOGRAPHY</div>
-                      <h2>
-                        Network Radar <span className="live-label"><i></i> LIVE</span>
-                      </h2>
-                      <p>Switch between MapTiler Cloud GPS Map & 3D Cyber Radar</p>
+                      <h2>Network Radar</h2>
+                      <p>Interactive GPS map and 3D regional topology</p>
                     </div>
 
                     <div className="map-mode-bar">
@@ -971,7 +969,6 @@ function App() {
                       <h3>{selectedHospital.name}</h3>
                       <span>
                         {selectedHospital.id} <span className="separator">/</span> {selectedHospital.area}
-                        {selectedHospital.isDemo && <span className="demo-chip">DEMO</span>}
                       </span>
                     </div>
                   </div>
@@ -1097,7 +1094,6 @@ function App() {
                             <div className="request-title">
                               <b>{r.type}</b>
                               <span className={`urgency ${r.urgency.toLowerCase()}`}>{r.urgency}</span>
-                              {r.isDemo && <span className="demo-chip">DEMO</span>}
                             </div>
                             <div className="request-sub">
                               <span className="mono">{r.id}</span>
@@ -1125,15 +1121,13 @@ function App() {
                   </div>
                 </div>
 
-                {/* Network Pulse */}
+                {/* Recent Activity */}
                 <div className="panel activity-panel">
                   <div className="panel-head">
                     <div>
-                      <div className="section-kicker">NETWORK PULSE</div>
-                      <h2>Live Event Stream</h2>
-                      <p>Immutable PostgreSQL audit feed</p>
+                      <h2>Recent Activity</h2>
+                      <p>Clinical & dispatch updates</p>
                     </div>
-                    <Radio size={17} className="activity-radio" />
                   </div>
                   <div className="timeline">
                     {pulse.slice(0, 4).map((p, idx) => (
@@ -1147,9 +1141,6 @@ function App() {
                       />
                     ))}
                   </div>
-                  <button className="activity-link" onClick={() => setActive('Settings')}>
-                    Open System Audit Log <ArrowRight size={14} />
-                  </button>
                 </div>
               </section>
             </>
@@ -1200,7 +1191,7 @@ function App() {
                     className="facility-card"
                     key={h.id}
                     style={{
-                      borderLeft: h.id === selected ? '3px solid var(--accent-crimson)' : undefined,
+                      borderLeft: h.id === selected ? '3px solid var(--accent-primary)' : undefined,
                     }}
                     onClick={() => setSelected(h.id)}
                   >
@@ -1314,9 +1305,6 @@ function App() {
                   <p>Real-time intake from field paramedics and emergency dispatch units</p>
                 </div>
                 <div style={{ display: 'flex', gap: '10px' }}>
-                  <button className="btn btn-quiet" onClick={loadData}>
-                    <RefreshCw size={14} /> Refresh
-                  </button>
                   {currentUser.role !== 'auditor' && (
                     <button className="btn btn-primary" onClick={() => setRequestModal(true)}>
                       <Plus size={15} /> Intake Case
@@ -1345,7 +1333,6 @@ function App() {
                         <span className="mono" style={{ fontWeight: 600, color: '#fff' }}>
                           {r.id}
                         </span>
-                        {r.isDemo && <span className="demo-chip">DEMO</span>}
                       </td>
                       <td><b>{r.patient}</b></td>
                       <td>{r.type}</td>
@@ -1354,7 +1341,7 @@ function App() {
                       </td>
                       <td>{r.location}</td>
                       <td>
-                        <span style={{ color: 'var(--accent-crimson)', fontWeight: 600 }}>
+                        <span style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>
                           {r.match}
                         </span>
                       </td>
@@ -1404,11 +1391,6 @@ function App() {
                           <h3>{h.name}</h3>
                           <span>
                             {h.id} • {h.area}
-                            {h.isDemo ? (
-                              <span className="demo-chip">DEMO</span>
-                            ) : (
-                              <span className="live-chip">LIVE</span>
-                            )}
                           </span>
                         </div>
                         <span
@@ -1627,9 +1609,9 @@ function App() {
                 />
                 <Metric
                   icon={ShieldCheck}
-                  label="POSTGRESQL 18 UPTIME"
+                  label="SYSTEM AVAILABILITY"
                   value="99.9%"
-                  delta="High Availability"
+                  delta="Network Uptime"
                   trend="neutral"
                 />
               </section>
@@ -1824,86 +1806,12 @@ function App() {
             </div>
           )}
 
-          {/* VIEW: SETTINGS & AUDIT LOGS */}
-          {active === 'Settings' && (
-            <div>
-              <div className="panel" style={{ padding: '22px', marginBottom: '22px' }}>
-                <div className="panel-head" style={{ padding: 0, marginBottom: '16px' }}>
-                  <div>
-                    <div className="section-kicker">INFRASTRUCTURE TELEMETRY</div>
-                    <h2>Network Protocol & Node Configuration</h2>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-                  <div>
-                    <b>PostgreSQL Connection:</b> <code>postgresql://postgres@localhost:5433/carebridge</code>
-                  </div>
-                  <div>
-                    <b>WebSocket Engine:</b> <code>ws://localhost:4000/ws</code>
-                  </div>
-                  <div>
-                    <b>Active Filter Environment:</b>{' '}
-                    <span className="mono" style={{ fontWeight: 600, color: '#fff' }}>
-                      {dataMode.toUpperCase()}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Full Audit Trail */}
-              <div className="data-table-wrap">
-                <div className="panel-head" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                  <div>
-                    <div className="section-kicker">COMPLIANCE & TRACEABILITY</div>
-                    <h2>Immutable System Audit Trail ({auditLogs.length})</h2>
-                    <p>Tamper-evident record of clinical intake, bed allocation, and referral decisions</p>
-                  </div>
-                </div>
-
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>TIMESTAMP</th>
-                      <th>ACTOR</th>
-                      <th>ROLE</th>
-                      <th>ACTION</th>
-                      <th>ENTITY</th>
-                      <th>DETAILS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {auditLogs.map((log) => (
-                      <tr key={log.id}>
-                        <td>
-                          <span className="mono">{log.timeFormatted}</span>
-                        </td>
-                        <td><b>{log.userName}</b></td>
-                        <td>
-                          <span className={`role-tag ${log.userRole}`}>{log.userRole}</span>
-                        </td>
-                        <td>
-                          <span className="audit-badge dispatch">{log.action}</span>
-                        </td>
-                        <td>
-                          <span className="mono">{log.entityType} ({log.entityId})</span>
-                        </td>
-                        <td>
-                          <small style={{ color: 'var(--text-muted)', fontFamily: 'DM Mono' }}>
-                            {JSON.stringify(log.details)}
-                          </small>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          {/* VIEW: GRAFTCODE ENGINE INSPECTOR */}
+          {active === 'Graftcode Engine' && <GraftEngineView />}
 
           <footer className="footer">
-            <span>CAREBRIDGE <b>•</b> MISSION-CONTROL HEALTHCARE INFRASTRUCTURE</span>
-            <span>BUILD 3.0.0 <b>·</b> MAPTILER GPS + THREE.JS + POSTGRESQL 18 + ZERO-LOGIN SOS</span>
+            <span>CAREBRIDGE <b>•</b> REGIONAL EMERGENCY HEALTHCARE COORDINATION</span>
+            <span>NCR NETWORK</span>
           </footer>
         </div>
       </main>
@@ -1978,19 +1886,8 @@ function App() {
               </label>
             </div>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
-              <input
-                type="checkbox"
-                checked={form.isDemo}
-                onChange={(e) => setForm({ ...form, isDemo: e.target.checked })}
-              />
-              <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                Mark as fictional simulation record (isolate from live operations)
-              </span>
-            </label>
-
             <div className="modal-note">
-              <CircleAlert size={16} /> Request will be evaluated by the CareBridge matching engine and persisted to PostgreSQL.
+              <CircleAlert size={16} /> Case will be scored and matched to the highest-readiness facility.
             </div>
 
             <div className="modal-actions">
@@ -2049,7 +1946,7 @@ function App() {
                       <span className="match-rank-badge">#{idx + 1}</span>
                       <b style={{ fontSize: '13px', color: '#fff' }}>{h.hospitalName}</b>
                     </div>
-                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '18px', color: 'var(--accent-crimson)' }}>
+                    <span style={{ fontFamily: 'var(--font-display)', fontWeight: 800, fontSize: '18px', color: 'var(--accent-emerald)' }}>
                       {h.score}%
                     </span>
                   </div>

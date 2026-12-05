@@ -67,7 +67,7 @@ export default function PublicSosModal({ onClose, onDispatchSuccess }) {
 
   return (
     <div className="modal-backdrop" style={{ zIndex: 200 }}>
-      <div className="modal" style={{ width: 'min(580px, 100%)', border: '2px solid var(--accent-crimson)', background: '#0a0f1c' }}>
+      <div className="modal" style={{ width: 'min(580px, 100%)', border: '1px solid rgba(244, 63, 94, 0.35)', background: '#0b1120' }}>
         {/* Header */}
         <div className="modal-top" style={{ marginBottom: '16px' }}>
           <div>
@@ -90,9 +90,9 @@ export default function PublicSosModal({ onClose, onDispatchSuccess }) {
         {!dispatchedData ? (
           <form onSubmit={handleDispatch} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {/* Live GPS Telemetry Box */}
-            <div style={{ background: 'rgba(225, 29, 72, 0.08)', border: '1px solid rgba(225, 29, 72, 0.3)', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ background: 'rgba(14, 165, 233, 0.08)', border: '1px solid rgba(14, 165, 233, 0.25)', borderRadius: '10px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent-crimson)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--accent-cyan)', display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <Crosshair size={14} /> LIVE CALLER LOCATION:
                 </span>
                 <span className="mono" style={{ fontSize: '10px', color: locating ? 'var(--accent-amber)' : 'var(--accent-emerald)' }}>
@@ -216,9 +216,9 @@ export default function PublicSosModal({ onClose, onDispatchSuccess }) {
                 type="submit"
                 disabled={submitting}
                 className="btn btn-primary"
-                style={{ height: '46px', fontSize: '13px', padding: '0 20px', background: 'linear-gradient(135deg, #ef4444, #b91c1c)', boxShadow: '0 0 25px rgba(239, 68, 68, 0.5)' }}
+                style={{ height: '44px', fontSize: '13px', padding: '0 20px', background: 'linear-gradient(135deg, #f43f5e, #e11d48)', boxShadow: '0 4px 16px rgba(244, 63, 94, 0.32)' }}
               >
-                {submitting ? 'DISPATCHING AMBULANCE...' : '🚨 DISPATCH AMBULANCE NOW'} <ArrowRight size={16} />
+                {submitting ? 'DISPATCHING AMBULANCE...' : 'DISPATCH AMBULANCE NOW'} <ArrowRight size={16} />
               </button>
             </div>
           </form>
@@ -255,7 +255,7 @@ export default function PublicSosModal({ onClose, onDispatchSuccess }) {
               </div>
             </div>
 
-            <div style={{ background: 'rgba(225, 29, 72, 0.1)', border: '1px solid rgba(225, 29, 72, 0.3)', padding: '12px', borderRadius: '8px', fontSize: '11px', color: '#ff859d', textAlign: 'left' }}>
+            <div style={{ background: 'rgba(14, 165, 233, 0.08)', border: '1px solid rgba(14, 165, 233, 0.25)', padding: '12px', borderRadius: '8px', fontSize: '11px', color: '#bae6fd', textAlign: 'left' }}>
               <b>Emergency Guidance:</b>
               <ul style={{ paddingLeft: '16px', marginTop: '4px' }}>
                 <li>Keep the caller phone line free. The emergency paramedic will call for exact landmark.</li>

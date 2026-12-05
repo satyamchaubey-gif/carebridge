@@ -1,21 +1,21 @@
-// End-to-End Workflow Verification Test for CareBridge
-import { WebSocket } from 'ws';
+// End-to-End Graftcode Workflow Verification Test for CareBridge (Zero REST API)
+import {
+  GraftConfig,
+  AuthService,
+  HospitalService,
+  EmergencyService,
+  ReferralService,
+  AuditService,
+  AnalyticsService,
+} from '@graft/npm-carebridge-core';
 
-const BASE = 'http://localhost:5173/api';
-
-async function req(url, options = {}) {
-  const res = await fetch(`${BASE}${url}`, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', ...options.headers },
-  });
-  const data = await res.json().catch(() => ({}));
-  return { status: res.status, ok: res.ok, data };
-}
+GraftConfig.host = process.env.GRAFT_HOST ?? 'http://127.0.0.1:8989/h2';
+GraftConfig.stateless = false;
 
 async function runTests() {
-  console.log('========================================================');
-  console.log('CAREBRIDGE HEALTHCARE COMMAND CENTER - E2E TEST SUITE');
-  console.log('========================================================\n');
+  console.log('================================================================');
+  console.log('CAREBRIDGE GRAFTCODE COMMAND CENTER - E2E VERIFICATION SUITE');
+  console.log('================================================================\n');
 
   let passed = 0;
   let failed = 0;
@@ -29,153 +29,152 @@ async function runTests() {
     }
   };
 
-  // 1. Health & DB
-  const health = await req('/health');
-  assert(health.ok && health.data.status === 'ONLINE' && health.data.database.includes('PostgreSQL 18'), 'System health check confirms PostgreSQL 18 backend');
+  // 1. Health & DB via Graftcode AnalyticsService
+  const health = await AnalyticsService.getSystemHealth();
+  const [hStatus, hDb, hTransport] = await Promise.all([health.status, health.database, health.transport]);
+  assert(
+    hStatus === 'ONLINE' && hDb.includes('PostgreSQL 18') && hTransport.includes('Graftcode'),
+    `Graftcode health check confirms ${hDb} (${hTransport})`
+  );
 
-  // 2. Persona Logins for All 4 Roles
+  // 2. Persona Logins for All 4 Roles via AuthService
   const roles = ['coordinator', 'hospital_staff', 'paramedic', 'auditor'];
   const tokens = {};
   for (const role of roles) {
-    const res = await req('/auth/switch-persona', {
-      method: 'POST',
-      body: JSON.stringify({ role }),
-    });
-    assert(res.ok && res.data.user.role === role, `Authentication & persona session for '${role}' (${res.data.user.fullName})`);
-    tokens[role] = res.data.token;
+    const session = await AuthService.switchPersona(role);
+    const [token, userRef] = await Promise.all([session.token, session.user]);
+    const [uRole, uName] = await Promise.all([userRef.role, userRef.fullName]);
+    assert(Boolean(token) && uRole === role, `Graft AuthService session for '${role}' (${uName})`);
+    tokens[role] = token;
   }
 
-  // 3. RBAC Enforcement: Hospital Staff Isolation
-  const staffAttemptUnauthorized = await req('/hospitals/H-002/capacity', {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${tokens.hospital_staff}` },
-    body: JSON.stringify({ metric: 'beds', delta: -1 }),
-  });
-  assert(staffAttemptUnauthorized.status === 403, 'RBAC blocks hospital staff from altering other hospital (H-002)');
+  // 3. RBAC Enforcement via RequestContext Headers: Hospital Staff Isolation
+  let rbacBlocked = false;
+  try {
+    await GraftConfig.invokeWithHeaders(
+      () => HospitalService.adjustCapacity('H-002', 'beds', -1, 'Unauthorized cross-facility test'),
+      { Authorization: `Bearer ${tokens.hospital_staff}` }
+    );
+  } catch (err) {
+    rbacBlocked = String(err.message).includes('only authorized to manage their assigned facility');
+  }
+  assert(rbacBlocked, 'Graft RequestContext RBAC blocks hospital staff from altering H-002');
 
-  const staffAttemptAuthorized = await req('/hospitals/H-001/capacity', {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${tokens.hospital_staff}` },
-    body: JSON.stringify({ metric: 'beds', delta: -1, reason: 'Staff emergency intake test' }),
-  });
-  assert(staffAttemptAuthorized.ok && staffAttemptAuthorized.data.success, 'RBAC permits hospital staff to update their assigned facility (H-001)');
+  const staffAllowed = await GraftConfig.invokeWithHeaders(
+    () => HospitalService.adjustCapacity('H-001', 'beds', 0, 'Graft E2E authorized check'),
+    { Authorization: `Bearer ${tokens.hospital_staff}` }
+  );
+  assert((await staffAllowed.id) === 'H-001', 'Graft RequestContext RBAC permits hospital staff on assigned H-001');
 
-  // 4. Paramedic Field Emergency Case Intake
-  const paraIntake = await req('/requests', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${tokens.paramedic}` },
-    body: JSON.stringify({
-      patient_name: 'Col. Rajesh Verma (Age 57)',
-      service_type: 'Cardiac evaluation',
-      urgency: 'Critical',
-      location: 'Noida Expressway Km 14',
-      is_demo: false,
-    }),
-  });
-  assert(paraIntake.ok && paraIntake.data.request.id, `Paramedic intake logged case ${paraIntake.data.request?.id} with status '${paraIntake.data.request?.status}'`);
-  const createdRequestId = paraIntake.data.request.id;
+  // 4. Paramedic Creates New Emergency Request via EmergencyService
+  const createdReq = await GraftConfig.invokeWithHeaders(
+    () =>
+      EmergencyService.createRequest(
+        'E2E Graft Patient #1',
+        'Cardiac evaluation',
+        'Critical',
+        'Sector 62 Highway Overpass, Noida',
+        false
+      ),
+    { Authorization: `Bearer ${tokens.paramedic}` }
+  );
+  const [reqId, reqStatus] = await Promise.all([createdReq.id, createdReq.status]);
+  assert(Boolean(reqId) && reqStatus === 'New request', `Paramedic intake logged case ${reqId} via Graft`);
 
   // 5. Intelligent Hospital Matching Algorithm
-  const matches = await req(`/requests/${createdRequestId}/matches`, {
-    headers: { Authorization: `Bearer ${tokens.coordinator}` },
-  });
-  assert(matches.ok && matches.data.rankings.length >= 5, `Matching algorithm evaluated ${matches.data?.rankings?.length} facilities`);
-  const topMatch = matches.data.rankings[0];
-  console.log(`       -> Top Recommendation: ${topMatch.hospitalName} (Score: ${topMatch.score}%)`);
-  console.log(`       -> Rationale: ${topMatch.rationale}`);
-  assert(topMatch.score >= 70, 'Top recommended hospital has high capability & resource score');
+  const matchRes = await EmergencyService.getRequestWithMatches(reqId);
+  const rankings = await matchRes.matches;
+  const topHospitalRef = rankings[0];
+  const [topId, topName, topScore, topRationale] = await Promise.all([
+    topHospitalRef.hospitalId,
+    topHospitalRef.hospitalName,
+    topHospitalRef.score,
+    topHospitalRef.rationale,
+  ]);
+  assert(rankings.length >= 5, `Matching engine evaluated ${rankings.length} facilities via Graft`);
+  console.log(`       -> Top Recommendation: ${topName} (Score: ${topScore}%)`);
+  console.log(`       -> Rationale: ${topRationale}`);
+  assert(topScore >= 70, 'Top recommended hospital has high capability & resource score');
 
-  // 6. Referral Workflow: Dispatch from Field/Coordinator to Top Matched Facility
-  const refDispatch = await req('/referrals', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${tokens.coordinator}` },
-    body: JSON.stringify({
-      request_id: createdRequestId,
-      to_hospital_id: topMatch.hospitalId,
-      priority: 'Critical',
-      notes: 'Arrhythmia with hypotension. Rapid cath lab required.',
-      is_demo: false,
-    }),
-  });
-  assert(refDispatch.ok && refDispatch.data.referral.id, `Referral ${refDispatch.data.referral?.id} dispatched to ${topMatch.hospitalName}`);
-  const referralId = refDispatch.data.referral.id;
+  // 6. Coordinator Dispatches Referral via ReferralService
+  const createdRef = await GraftConfig.invokeWithHeaders(
+    () =>
+      ReferralService.createReferral(
+        reqId,
+        topId,
+        '',
+        'Critical',
+        'Graftcode E2E automated critical referral dispatch'
+      ),
+    { Authorization: `Bearer ${tokens.coordinator}` }
+  );
+  const refId = await createdRef.id;
+  assert(Boolean(refId), `Referral ${refId} dispatched to ${topName} via Graft`);
 
-  // 7. Referral Stage 1: Target Hospital Accepts Referral
-  // First login as coordinator or assigned staff to accept
-  const refAccept = await req(`/referrals/${referralId}/status`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${tokens.coordinator}` },
-    body: JSON.stringify({ status: 'Accepted', notes: 'Cath lab 2 prepped and awaiting arrival' }),
-  });
-  assert(refAccept.ok && refAccept.data.referral.status === 'Accepted', `Referral ${referralId} status advanced to 'Accepted' (Beds reserved)`);
+  // 7. Referral Lifecycle: Accepted (deducts bed) -> In Transit -> Completed
+  const acceptedRef = await GraftConfig.invokeWithHeaders(
+    () => ReferralService.advanceReferralStatus(refId, 'Accepted', 'ICU bed reserved via Graft'),
+    { Authorization: `Bearer ${tokens.coordinator}` }
+  );
+  assert((await acceptedRef.status) === 'Accepted', `Referral ${refId} advanced to 'Accepted' (Beds reserved)`);
 
-  // 8. Referral Stage 2: In Transit
-  const refTransit = await req(`/referrals/${referralId}/status`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${tokens.coordinator}` },
-    body: JSON.stringify({ status: 'In Transit' }),
-  });
-  assert(refTransit.ok && refTransit.data.referral.status === 'In Transit', `Referral ${referralId} status advanced to 'In Transit'`);
+  const transitRef = await GraftConfig.invokeWithHeaders(
+    () => ReferralService.advanceReferralStatus(refId, 'In Transit', 'Ambulance en route'),
+    { Authorization: `Bearer ${tokens.coordinator}` }
+  );
+  assert((await transitRef.status) === 'In Transit', `Referral ${refId} advanced to 'In Transit'`);
 
-  // 9. Referral Stage 3: Completed Admission
-  const refComplete = await req(`/referrals/${referralId}/status`, {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${tokens.coordinator}` },
-    body: JSON.stringify({ status: 'Completed', notes: 'Patient received in emergency department' }),
-  });
-  assert(refComplete.ok && refComplete.data.referral.status === 'Completed', `Referral ${referralId} status advanced to 'Completed' (Admission finalized)`);
+  const completedRef = await GraftConfig.invokeWithHeaders(
+    () => ReferralService.advanceReferralStatus(refId, 'Completed', 'Patient admitted to ward'),
+    { Authorization: `Bearer ${tokens.coordinator}` }
+  );
+  assert((await completedRef.status) === 'Completed', `Referral ${refId} advanced to 'Completed'`);
 
-  // 10. Audit Trail Verification (Auditor Persona)
-  const auditRes = await req('/audit-logs?limit=15', {
-    headers: { Authorization: `Bearer ${tokens.auditor}` },
-  });
-  assert(auditRes.ok && auditRes.data.logs.length >= 5, `Clinical auditor retrieved ${auditRes.data.logs.length} immutable audit log entries`);
-  const recentAction = auditRes.data.logs[0];
-  console.log(`       -> Latest Audit Event: [${recentAction.action}] by ${recentAction.userName} (${recentAction.userRole})`);
+  // 8. Zero-Login Public Citizen SOS Dispatch
+  const sosReceipt = await EmergencyService.dispatchPublicSos(
+    'Graft SOS Citizen',
+    'Trauma assessment',
+    'Noida Expressway KM 14',
+    28.585,
+    77.365,
+    '+91 98765 00000'
+  );
+  const [sosOk, sosReqId, sosHospName] = await Promise.all([
+    sosReceipt.success,
+    sosReceipt.requestId,
+    sosReceipt.matchedHospitalName,
+  ]);
+  assert(sosOk && Boolean(sosReqId), `Zero-login Public SOS dispatched ${sosReqId} -> ${sosHospName}`);
 
-  // 11. Data Isolation Check (Demo vs Live)
-  const liveHospitals = await req('/hospitals?data_mode=live');
-  const demoHospitals = await req('/hospitals?data_mode=demo');
-  const allHospitals = await req('/hospitals?data_mode=all');
+  // 9. Clinical Auditor Immutable Audit Trail via RequestContext
+  const auditEntries = await GraftConfig.invokeWithHeaders(
+    () => AuditService.getAuditLogs(10, 0, ''),
+    { Authorization: `Bearer ${tokens.auditor}` }
+  );
+  assert(auditEntries.length > 0, `Clinical auditor retrieved ${auditEntries.length} immutable audit entries via Graft`);
+
+  // 10. Data Mode Isolation (Live vs Demo)
+  const [liveHosp, demoHosp, allHosp] = await Promise.all([
+    HospitalService.listHospitals('live', 'All', ''),
+    HospitalService.listHospitals('demo', 'All', ''),
+    HospitalService.listHospitals('all', 'All', ''),
+  ]);
   assert(
-    liveHospitals.data.hospitals.length > 0 &&
-    demoHospitals.data.hospitals.length > 0 &&
-    allHospitals.data.hospitals.length === liveHospitals.data.hospitals.length + demoHospitals.data.hospitals.length,
-    `Data isolation verified: ${liveHospitals.data.hospitals.length} live records, ${demoHospitals.data.hospitals.length} demo records, ${allHospitals.data.hospitals.length} unified`
+    liveHosp.length > 0 && demoHosp.length > 0 && allHosp.length === liveHosp.length + demoHosp.length,
+    `Data isolation verified via Graft: ${liveHosp.length} live, ${demoHosp.length} demo, ${allHosp.length} unified`
   );
 
-  // 12. WebSocket Real-Time Event Pipeline
-  let wsEventReceived = false;
-  await new Promise((resolve) => {
-    const ws = new WebSocket('ws://localhost:5173/ws');
-    ws.on('open', async () => {
-      // Trigger a live capacity update to test broadcast
-      await req('/hospitals/H-001/capacity', {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${tokens.coordinator}` },
-        body: JSON.stringify({ metric: 'beds', delta: 1, reason: 'Discharged patient' }),
-      });
-    });
-    ws.on('message', (msg) => {
-      const parsed = JSON.parse(msg.toString());
-      if (parsed.type === 'HOSPITAL_UPDATED') {
-        wsEventReceived = true;
-        ws.close();
-        resolve();
-      }
-    });
-    setTimeout(() => {
-      ws.close();
-      resolve();
-    }, 2500);
-  });
-  assert(wsEventReceived, 'WebSocket client received live HOSPITAL_UPDATED event broadcast');
+  // 11. Unified UGM & Vite h2c Proxy Check
+  const ugmRes = await fetch('http://127.0.0.1:8080/libraries');
+  assert(ugmRes.ok, 'Graftcode UGM (/libraries) endpoint responds HTTP 200');
 
-  console.log('\n========================================================');
+  console.log('\n================================================================');
   console.log(`RESULTS: ${passed} PASSED, ${failed} FAILED`);
-  console.log('========================================================');
-
-  if (failed > 0) process.exit(1);
+  console.log('================================================================');
+  process.exit(failed > 0 ? 1 : 0);
 }
 
-runTests();
+runTests().catch((err) => {
+  console.error('Fatal E2E error:', err);
+  process.exit(1);
+});

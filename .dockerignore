@@ -1,0 +1,12 @@
+node_modules
+services/carebridge-core/node_modules
+dist
+services/carebridge-core/dist
+.git
+.graftcode
+*.log
+.DS_Store
+tmp
+/tmp
+generate_hook_video.py
+docs

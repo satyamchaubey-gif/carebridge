@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CareBridge — 20s Motion Graphics Mission Hook</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #060913;
+      --card-bg: rgba(13, 21, 39, 0.7);
+      --border: rgba(255, 255, 255, 0.1);
+      --primary: #e11d48;
+      --primary-glow: rgba(225, 29, 72, 0.4);
+      --cyan: #06b6d4;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --text: #ffffff;
+      --text-muted: #94a3b8;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 32px 20px 60px;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 50% 0%, rgba(225, 29, 72, 0.15), transparent 45%),
+        radial-gradient(circle at 80% 30%, rgba(6, 182, 212, 0.1), transparent 50%);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1100px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      padding-bottom: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 16px var(--primary-glow);
+    }
+
+    .brand-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+    }
+
+    .brand-sub {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .badge-live {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+      padding: 6px 14px;
+      border-radius: 20px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--emerald);
+    }
+
+    .dot-pulse {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.85); }
+    }
+
+    /* Video Player Frame */
+    .video-wrapper {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #000;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.8), 0 0 40px rgba(225, 29, 72, 0.2);
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* Controls Bar */
+    .actions-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      padding: 16px 24px;
+      border-radius: 16px;
+      backdrop-filter: blur(16px);
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.2s ease;
+      border: 1px solid transparent;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #e11d48, #be123c);
+      color: #fff;
+      box-shadow: 0 4px 18px var(--primary-glow);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 22px rgba(225, 29, 72, 0.6);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+
+    .btn-cyan {
+      background: rgba(6, 182, 212, 0.15);
+      color: var(--cyan);
+      border-color: rgba(6, 182, 212, 0.3);
+    }
+
+    .btn-cyan:hover {
+      background: rgba(6, 182, 212, 0.25);
+    }
+
+    /* Scene Breakdown Grid */
+    .scenes-section {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-top: 12px;
+    }
+
+    .section-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: 20px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .scenes-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px;
+    }
+
+    .scene-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .scene-card:hover {
+      border-color: rgba(6, 182, 212, 0.4);
+      background: rgba(13, 21, 39, 0.9);
+      transform: translateY(-2px);
+    }
+
+    .scene-timestamp {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--cyan);
+    }
+
+    .scene-name {
+      font-family: 'Outfit', sans-serif;
+      font-size: 15px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .scene-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    /* Footer */
+    .footer {
+      text-align: center;
+      color: #64748b;
+      font-size: 13px;
+      margin-top: 24px;
+    }
+
+    .footer a {
+      color: var(--cyan);
+      text-decoration: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">CareBridge Hook Video</div>
+          <div class="brand-sub">22-Second Motion Graphics & Cyber Telemetry Showcase</div>
+        </div>
+      </div>
+      <div class="badge-live">
+        <span class="dot-pulse"></span>
+        <span>NCR REGIONAL MISSION CONTROL</span>
+      </div>
+    </header>
+
+    <!-- Main Video Frame -->
+    <div class="video-wrapper">
+      <video id="mainVideo" controls autoplay muted loop playsinline poster="./carebridge-hook-poster.png">
+        <source src="./carebridge-hook.mp4" type="video/mp4">
+        <source src="./carebridge-hook.webm" type="video/webm">
+        Your browser does not support HTML5 video.
+      </video>
+    </div>
+
+    <!-- Actions & Download Bar -->
+    <div class="actions-bar">
+      <div>
+        <div style="font-weight: 700; font-size: 15px;">Cinematic Product Hook (1080p 60FPS)</div>
+        <div style="font-size: 13px; color: var(--text-muted);">Includes Web Audio synthesized emergency telemetry & cinematic score</div>
+      </div>
+      <div class="btn-group">
+        <a href="./carebridge-hook.mp4" download="carebridge-mission-hook.mp4" class="btn btn-primary">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download MP4
+        </a>
+        <a href="./carebridge-hook.webm" download="carebridge-mission-hook.webm" class="btn btn-secondary">
+          Download WebM
+        </a>
+        <a href="https://carebridge-5zro.onrender.com/" target="_blank" class="btn btn-cyan">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          Open Live System
+        </a>
+      </div>
+    </div>
+
+    <!-- Motion Graphic Scenes Navigation -->
+    <section class="scenes-section">
+      <div class="section-title">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--cyan)" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/></svg>
+        <span>Interactive Scene Scrubber (Click to Jump)</span>
+      </div>
+
+      <div class="scenes-grid">
+        <div class="scene-card" onclick="jumpTo(0)">
+          <div class="scene-timestamp">00:00 — 04:40</div>
+          <div class="scene-name">1. The Crisis</div>
+          <div class="scene-desc">Live pulsing ECG monitor, red warning status, and emergency intake telemetry.</div>
+        </div>
+
+        <div class="scene-card" onclick="jumpTo(4.4)">
+          <div class="scene-timestamp">04:40 — 08:80</div>
+          <div class="scene-name">2. Zero-Login SOS</div>
+          <div class="scene-desc">Instant 1-tap citizen SOS beacon, GPS lock, and ALS ambulance highway dispatch.</div>
+        </div>
+
+        <div class="scene-card" onclick="jumpTo(8.8)">
+          <div class="scene-timestamp">08:80 — 13:20</div>
+          <div class="scene-name">3. AI Bed Matching</div>
+          <div class="scene-desc">3D rotating cyber radar, regional hospital nodes, and 0.8s ICU bed reservation lock.</div>
+        </div>
+
+        <div class="scene-card" onclick="jumpTo(13.2)">
+          <div class="scene-timestamp">13:20 — 17:60</div>
+          <div class="scene-name">4. Unified Matrix</div>
+          <div class="scene-desc">Hospital Desks, Paramedic EMTs, Coordinators, and immutable audit logs.</div>
+        </div>
+
+        <div class="scene-card" onclick="jumpTo(17.6)">
+          <div class="scene-timestamp">17:60 — 22:00</div>
+          <div class="scene-name">5. CareBridge Climax</div>
+          <div class="scene-desc">Cinematic optical burst, brand reveal, key metrics pills, and live demo CTA.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div>CareBridge Regional Healthcare Mission Control & Emergency Response System</div>
+      <div style="margin-top: 6px;">Live Production Gateway: <a href="https://carebridge-5zro.onrender.com/" target="_blank">carebridge-5zro.onrender.com</a></div>
+    </footer>
+  </div>
+
+  <script>
+    const video = document.getElementById('mainVideo');
+    function jumpTo(sec) {
+      if (video) {
+        video.currentTime = sec;
+        video.play();
+      }
+    }
+  </script>
+</body>
+</html>

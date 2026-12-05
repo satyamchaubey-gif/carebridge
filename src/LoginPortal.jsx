@@ -1,14 +1,16 @@
 import React, { useState } from 'react';
 import {
   HeartPulse, Hospital, Shield, Ambulance, ShieldCheck,
-  Lock, ArrowRight, CheckCircle2, AlertCircle, KeyRound, Siren, Building2, Sparkles, Loader2
+  Lock, ArrowRight, CheckCircle2, AlertCircle, KeyRound, Siren, Building2, Sparkles, Loader2, Film
 } from 'lucide-react';
 import { api } from './api.js';
 import PublicSosModal from './PublicSosModal.jsx';
+import HookVideoModal from './HookVideoModal.jsx';
 
 export default function LoginPortal({ onLoginSuccess }) {
   const [tab, setTab] = useState('hospitals'); // 'hospitals' | 'roles' | 'credentials'
   const [showSosModal, setShowSosModal] = useState(false);
+  const [showVideoModal, setShowVideoModal] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -79,7 +81,7 @@ export default function LoginPortal({ onLoginSuccess }) {
       role: 'auditor',
       title: 'Elena Rostova',
       subtitle: 'Clinical Compliance Auditor',
-      desc: 'Immutable audit log inspection, clinical score verification & compliance analytics.',
+      desc: 'Clinical SLA analytics, triage score verification & hospital compliance metrics.',
       icon: ShieldCheck,
     },
   ];
@@ -151,12 +153,34 @@ export default function LoginPortal({ onLoginSuccess }) {
               <div className="sos-subtitle">Instant GPS location pin & emergency ambulance dispatch</div>
             </div>
           </div>
-          <button
-            onClick={() => setShowSosModal(true)}
-            className="btn btn-primary sos-button"
-          >
-            <Siren size={15} /> CALL SOS AMBULANCE
-          </button>
+          <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              onClick={() => setShowVideoModal(true)}
+              type="button"
+              className="btn btn-secondary"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                background: 'rgba(6, 182, 212, 0.12)',
+                color: '#38bdf8',
+                border: '1px solid rgba(6, 182, 212, 0.35)',
+                fontSize: '13px',
+                fontWeight: 600,
+                padding: '8px 14px',
+                borderRadius: '8px',
+                cursor: 'pointer'
+              }}
+            >
+              <Film size={15} /> 20s MISSION HOOK
+            </button>
+            <button
+              onClick={() => setShowSosModal(true)}
+              className="btn btn-primary sos-button"
+            >
+              <Siren size={15} /> CALL SOS AMBULANCE
+            </button>
+          </div>
         </div>
 
         {/* Portal Branding */}
@@ -345,11 +369,7 @@ export default function LoginPortal({ onLoginSuccess }) {
 
         {/* Subtle, Clean Footer */}
         <div className="login-clean-footer">
-          <span>PostgreSQL 18 Persistent</span>
-          <span>•</span>
-          <span>End-to-End Encrypted</span>
-          <span>•</span>
-          <span>CareBridge v1.0</span>
+          <span>CareBridge Regional Health Gateway</span>
         </div>
       </div>
 
@@ -358,6 +378,14 @@ export default function LoginPortal({ onLoginSuccess }) {
         <PublicSosModal
           onClose={() => setShowSosModal(false)}
           onDispatchSuccess={() => {}}
+        />
+      )}
+
+      {/* 20s Mission Hook Video Modal */}
+      {showVideoModal && (
+        <HookVideoModal
+          isOpen={showVideoModal}
+          onClose={() => setShowVideoModal(false)}
         />
       )}
     </div>
