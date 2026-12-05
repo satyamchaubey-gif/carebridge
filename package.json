@@ -11,11 +11,12 @@
     "graft:gen": "cd services/carebridge-core && npm run build && ~/.grft/bin/gg --runtime nodejs --modules . --graftOnly",
     "graft:gateway": "PGPORT=${PGPORT:-5433} PGDATABASE=${PGDATABASE:-carebridge} ~/.grft/bin/gg --runtime nodejs --modules ./services/carebridge-core --port 8080 --httpPort 8081 --http2Server=1 --http2Port 8989 --useContext=1 '--corsAllowedOrigins=*'",
     "backend": "node server/index.js",
-    "build": "vite build",
+    "build": "node scripts/render-prepare.mjs && vite build",
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
     "@graft/npm-carebridge-core": "file:./vendor/carebridge-core-graft-1.0.0.tgz",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
     "@vitejs/plugin-react": "^4.3.4",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
@@ -29,11 +30,10 @@
     "three": "^0.172.0",
     "typescript": "^5.7.2",
     "vite": "^6.0.5",
+    "vite-plugin-node-polyfills": "^0.28.0",
     "ws": "^8.23.0"
   },
   "devDependencies": {
-    "@types/pg": "^8.23.1",
-    "@vitejs/plugin-basic-ssl": "^2.3.0",
-    "vite-plugin-node-polyfills": "^0.28.0"
+    "@types/pg": "^8.23.1"
   }
 }

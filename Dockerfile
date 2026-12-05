@@ -14,6 +14,7 @@ RUN cd services/carebridge-core && npm run build
 
 # Build Vite production frontend bundle -> /app/dist
 COPY index.html vite.config.js ./
+COPY scripts ./scripts
 COPY public ./public
 COPY src ./src
 RUN npm run build
@@ -43,6 +44,7 @@ COPY --from=builder /app/services/carebridge-core/package.json ./services/carebr
 COPY --from=builder /app/services/carebridge-core/dist ./services/carebridge-core/dist
 COPY --from=builder /app/services/carebridge-core/node_modules ./services/carebridge-core/node_modules
 COPY server/prod-server.mjs ./server/prod-server.mjs
+COPY scripts/render-prepare.mjs ./scripts/render-prepare.mjs
 
 EXPOSE 10000
 

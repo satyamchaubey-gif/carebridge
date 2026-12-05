@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawn, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { prepareProductionAssets } from '../scripts/render-prepare.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -52,6 +53,7 @@ const FORBIDDEN_H2_REQUEST_HEADERS = new Set([
 function resolveGgBinary() {
   const candidates = [
     process.env.GG_BIN,
+    path.join(ROOT_DIR, '.graft-bin', 'gg'),
     '/usr/local/bin/gg',
     path.join(os.homedir(), '.grft', 'bin', 'gg'),
   ].filter(Boolean);
@@ -89,6 +91,25 @@ function startGraftGateway() {
     return;
   }
 
+  const hasBackendDist = fs.existsSync(path.join(MODULES_DIR, 'dist', 'index.js'));
+  const hasFrontendDist = fs.existsSync(path.join(DIST_DIR, 'index.html'));
+  const resolved = resolveGgBinary();
+  if (!hasBackendDist || (resolved === 'gg' && !fs.existsSync('/usr/local/bin/gg'))) {
+    try {
+      prepareProductionAssets();
+    } catch (err) {
+      console.error('[CareBridge Prod] Pre-flight prepare warning:', err);
+    }
+  }
+  if (!hasFrontendDist) {
+    try {
+      console.log('[CareBridge Prod] dist/index.html missing; building frontend bundle...');
+      execSync('npx vite build', { cwd: ROOT_DIR, stdio: 'inherit' });
+    } catch (err) {
+      console.error('[CareBridge Prod] Frontend build fallback warning:', err);
+    }
+  }
+
   const ggBin = resolveGgBinary();
   console.log(`[CareBridge Prod] Starting Graftcode Gateway (${ggBin}) hosting ${MODULES_DIR}`);
 
@@ -103,9 +124,17 @@ function startGraftGateway() {
     '--corsAllowedOrigins=*',
   ];
 
+  const childEnv = { ...process.env };
+  if (!childEnv.DATABASE_URL && !childEnv.PGHOST && !childEnv.PGDATABASE && !childEnv.USE_EMBEDDED_DB) {
+    childEnv.USE_EMBEDDED_DB = 'true';
+  }
+  if (process.platform === 'linux' && !childEnv.DOTNET_SYSTEM_GLOBALIZATION_INVARIANT) {
+    childEnv.DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = '1';
+  }
+
   ggProcess = spawn(ggBin, args, {
     cwd: ROOT_DIR,
-    env: { ...process.env },
+    env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
 

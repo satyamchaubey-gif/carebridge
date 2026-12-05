@@ -21,6 +21,7 @@ yarn-error.log*
 *.log
 /tmp/
 .graftcode/
+.graft-bin/
 
 # OS and Editor files
 .DS_Store
