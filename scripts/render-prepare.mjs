@@ -41,6 +41,11 @@ function ensureBackendBuilt() {
 }
 
 function ensureLinuxGatewayBinary() {
+  if (process.env.SKIP_GG_DOWNLOAD === '1') {
+    console.log('[CareBridge Prepare] SKIP_GG_DOWNLOAD=1; skipping gateway download.');
+    return;
+  }
+
   if (hasGgBinary()) {
     console.log('[CareBridge Prepare] Graftcode Gateway binary already available.');
     return;
