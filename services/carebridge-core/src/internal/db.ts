@@ -1,11 +1,20 @@
 import { Pool, QueryResult, QueryResultRow } from 'pg';
 import bcrypt from 'bcryptjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+interface DbClientLike {
+  query<T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]): Promise<QueryResult<T>>;
+  release?: () => void;
+}
 
 const dbUrl = process.env.DATABASE_URL || '';
+const hasExplicitExternalConfig = Boolean(dbUrl || process.env.PGHOST || process.env.PGDATABASE);
 const needsSsl =
   process.env.DATABASE_SSL === 'true' ||
   (process.env.DATABASE_SSL !== 'false' &&
-    (/render\.com|neon\.tech|supabase|amazonaws\.com|sslmode=require|ssl=true/i.test(dbUrl)));
+    /render\.com|neon\.tech|supabase|amazonaws\.com|sslmode=require|ssl=true/i.test(dbUrl));
 
 const poolConfig = dbUrl
   ? {
@@ -20,14 +29,88 @@ const poolConfig = dbUrl
       database: process.env.PGDATABASE || 'carebridge',
     };
 
-export const pool = new Pool({
-  ...poolConfig,
-  max: 20,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000,
-});
-
+let pgPool: Pool | null = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let pgliteDb: any = null;
+let pgliteQueue: Promise<unknown> = Promise.resolve();
+let activeDriver: 'pg' | 'pglite' | null = null;
 let initPromise: Promise<void> | null = null;
+
+function enqueuePglite<T>(fn: () => Promise<T>): Promise<T> {
+  const run = pgliteQueue.then(fn, fn);
+  pgliteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
+async function execRaw<T extends QueryResultRow = QueryResultRow>(
+  text: string,
+  params?: unknown[]
+): Promise<QueryResult<T>> {
+  if (activeDriver === 'pg' && pgPool) {
+    return pgPool.query<T>(text, params);
+  }
+  if (activeDriver === 'pglite' && pgliteDb) {
+    return enqueuePglite(async () => {
+      const res = await pgliteDb.query(text, params);
+      return {
+        rows: (res.rows || []) as T[],
+        rowCount: res.affectedRows ?? (res.rows ? res.rows.length : 0),
+        command: '',
+        oid: 0,
+        fields: res.fields || [],
+      } as QueryResult<T>;
+    });
+  }
+  throw new Error('Database backend not initialized');
+}
+
+async function initPglite(): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { PGlite } = require('@electric-sql/pglite');
+  const dataDir = process.env.PGLITE_DATA_DIR || path.join(os.tmpdir(), 'carebridge-pglite-db');
+  try {
+    fs.mkdirSync(dataDir, { recursive: true });
+    pgliteDb = new PGlite(dataDir);
+    await pgliteDb.waitReady;
+  } catch (err) {
+    console.warn('[DB] Persistent PGlite dir unavailable, falling back to in-memory PGlite:', err);
+    pgliteDb = new PGlite();
+    await pgliteDb.waitReady;
+  }
+  activeDriver = 'pglite';
+  console.log('[DB] Using embedded PostgreSQL engine (PGlite)');
+}
+
+async function selectAndConnectDriver(): Promise<void> {
+  if (process.env.USE_EMBEDDED_DB === 'true') {
+    await initPglite();
+    return;
+  }
+
+  if (hasExplicitExternalConfig) {
+    const candidate = new Pool({
+      ...poolConfig,
+      max: 20,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 8000,
+    });
+    try {
+      await candidate.query('SELECT 1');
+      pgPool = candidate;
+      activeDriver = 'pg';
+      console.log('[DB] Connected to external PostgreSQL instance');
+      return;
+    } catch (err) {
+      await candidate.end().catch(() => undefined);
+      console.warn('[DB] External PostgreSQL unreachable, activating embedded PGlite fallback:', (err as Error).message);
+    }
+  }
+
+  await initPglite();
+}
 
 export async function ensureDbReady(): Promise<void> {
   if (!initPromise) {
@@ -44,11 +127,28 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   params?: unknown[]
 ): Promise<QueryResult<T>> {
   await ensureDbReady();
-  return pool.query<T>(text, params);
+  return execRaw<T>(text, params);
+}
+
+async function getInitClient(): Promise<DbClientLike> {
+  if (activeDriver === 'pg' && pgPool) {
+    const client = await pgPool.connect();
+    return {
+      query: <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) =>
+        client.query<T>(text, params),
+      release: () => client.release(),
+    };
+  }
+  return {
+    query: <T extends QueryResultRow = QueryResultRow>(text: string, params?: unknown[]) =>
+      execRaw<T>(text, params),
+    release: () => undefined,
+  };
 }
 
 async function initDbInternal(): Promise<void> {
-  const client = await pool.connect();
+  await selectAndConnectDriver();
+  const client = await getInitClient();
   try {
     await client.query('BEGIN');
 
@@ -155,16 +255,16 @@ async function initDbInternal(): Promise<void> {
     await client.query('COMMIT');
     await seedInitialData();
   } catch (err) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch(() => undefined);
     throw err;
   } finally {
-    client.release();
+    client.release?.();
   }
 }
 
 async function seedInitialData(): Promise<void> {
-  const hospCheck = await pool.query('SELECT COUNT(*) FROM hospitals');
-  if (parseInt(hospCheck.rows[0].count, 10) === 0) {
+  const hospCheck = await execRaw<{ count: string | number }>('SELECT COUNT(*) AS count FROM hospitals');
+  if (parseInt(String(hospCheck.rows[0].count), 10) === 0) {
     const hospitals = [
       { id: 'H-001', name: 'Aurelia Medical Institute', short: 'AMI', area: 'Sector 62, Noida', dist: 2.4, beds: 12, icu: 4, spec: 8, status: 'Available', color: '#9c4b60', x: -2.7, z: -1.2, tags: ['Trauma', 'Cardiac', 'Neuro'], is_demo: true },
       { id: 'H-002', name: 'Crescent Multispeciality', short: 'CMH', area: 'Sector 50, Noida', dist: 4.8, beds: 7, icu: 2, spec: 5, status: 'Limited', color: '#b98b55', x: 1.9, z: -2.1, tags: ['Trauma', 'Orthopaedic'], is_demo: true },
@@ -176,7 +276,7 @@ async function seedInitialData(): Promise<void> {
     ];
 
     for (const h of hospitals) {
-      await pool.query(
+      await execRaw(
         `INSERT INTO hospitals (
           id, name, short_name, area, distance_km, general_beds_total, general_beds_available,
           icu_beds_total, icu_beds_available, specialists_count, status, color, coord_x, coord_z, tags, is_demo
@@ -187,8 +287,8 @@ async function seedInitialData(): Promise<void> {
     }
   }
 
-  const userCheck = await pool.query('SELECT COUNT(*) FROM users');
-  if (parseInt(userCheck.rows[0].count, 10) === 0) {
+  const userCheck = await execRaw<{ count: string | number }>('SELECT COUNT(*) AS count FROM users');
+  if (parseInt(String(userCheck.rows[0].count), 10) === 0) {
     const hashedPass = await bcrypt.hash('CareBridge2026!', 10);
     const usersToSeed = [
       { email: 'coordinator@carebridge.health', fullName: 'Dr. Sarah Chen', role: 'coordinator', hospitalId: null, badge: 'NCR-COORD-01', initials: 'SC' },
@@ -197,11 +297,57 @@ async function seedInitialData(): Promise<void> {
       { email: 'auditor@carebridge.health', fullName: 'Elena Rostova', role: 'auditor', hospitalId: null, badge: 'NCR-AUDIT-99', initials: 'ER' },
     ];
     for (const u of usersToSeed) {
-      await pool.query(
+      await execRaw(
         `INSERT INTO users (email, password_hash, full_name, role, hospital_id, badge_number, avatar_initials)
          VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (email) DO NOTHING;`,
         [u.email, hashedPass, u.fullName, u.role, u.hospitalId, u.badge, u.initials]
       );
     }
+  }
+
+  const coordRes = await execRaw<{ id: string }>("SELECT id FROM users WHERE role = 'coordinator' LIMIT 1");
+  const coordId = coordRes.rows[0]?.id || null;
+
+  const reqCheck = await execRaw<{ count: string | number }>('SELECT COUNT(*) AS count FROM emergency_requests');
+  if (parseInt(String(reqCheck.rows[0].count), 10) === 0) {
+    const seedReqs = [
+      { id: 'CB-2048', patient: 'Demo Patient A', type: 'Trauma assessment', urgency: 'High', loc: 'Sector 61, Noida', status: 'Awaiting hospital', match: 'H-001', is_demo: true },
+      { id: 'CB-2047', patient: 'Demo Patient B', type: 'Cardiac evaluation', urgency: 'Critical', loc: 'Sector 50, Noida', status: 'Referral accepted', match: 'H-003', is_demo: true },
+      { id: 'CB-2046', patient: 'Demo Patient C', type: 'Orthopaedic consult', urgency: 'Medium', loc: 'Indirapuram, Ghaziabad', status: 'In coordination', match: 'H-002', is_demo: true },
+      { id: 'CB-3001', patient: 'Priya Sharma (Age 42)', type: 'Cardiac evaluation', urgency: 'Critical', loc: 'Greater Noida West, Express Highway', status: 'Evaluating', match: 'H-101', is_demo: false },
+      { id: 'CB-3002', patient: 'Vikram Mehta (Age 29)', type: 'Trauma assessment', urgency: 'High', loc: 'Sector 128, Noida Toll Plaza', status: 'New request', match: 'H-102', is_demo: false },
+    ];
+    for (const r of seedReqs) {
+      await execRaw(
+        `INSERT INTO emergency_requests (id, patient_name, service_type, urgency, location, status, matched_hospital_id, created_by_user_id, is_demo)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (id) DO NOTHING;`,
+        [r.id, r.patient, r.type, r.urgency, r.loc, r.status, r.match, coordId, r.is_demo]
+      );
+    }
+  }
+
+  const refCheck = await execRaw<{ count: string | number }>('SELECT COUNT(*) AS count FROM referrals');
+  if (parseInt(String(refCheck.rows[0].count), 10) === 0) {
+    await execRaw(
+      `INSERT INTO referrals (id, request_id, from_hospital_id, to_hospital_id, assigned_by_user_id, status, priority, notes, is_demo)
+       VALUES
+         ('REF-1001', 'CB-2047', 'H-002', 'H-003', $1, 'Accepted', 'Critical', 'Emergency cardiac catheterization required immediately.', TRUE),
+         ('REF-1002', 'CB-2046', NULL, 'H-002', $1, 'In Transit', 'Medium', 'Closed reduction needed for compound fracture.', TRUE)
+       ON CONFLICT (id) DO NOTHING;`,
+      [coordId]
+    );
+  }
+
+  const auditCheck = await execRaw<{ count: string | number }>('SELECT COUNT(*) AS count FROM audit_logs');
+  if (parseInt(String(auditCheck.rows[0].count), 10) === 0) {
+    await execRaw(
+      `INSERT INTO audit_logs (user_id, user_name, user_role, action, entity_type, entity_id, details, ip_address, created_at)
+       VALUES
+         ($1, 'Dr. Sarah Chen', 'coordinator', 'SYSTEM_INITIALIZATION', 'SYSTEM', 'NCR-CORE', '{"event": "CareBridge platform core node online", "region": "North Capital Region"}', '127.0.0.1', NOW() - INTERVAL '45 minutes'),
+         ($1, 'Dr. Sarah Chen', 'coordinator', 'REFERRAL_DISPATCHED', 'REFERRAL', 'REF-1001', '{"patient": "Demo Patient B", "to_hospital": "St. Raphael Hospital", "service": "Cardiac evaluation"}', '127.0.0.1', NOW() - INTERVAL '25 minutes'),
+         ($1, 'Marcus Vance', 'hospital_staff', 'CAPACITY_UPDATED', 'HOSPITAL', 'H-001', '{"metric": "general_beds", "previous": 14, "current": 12, "reason": "Admitted emergency trauma intake"}', '127.0.0.1', NOW() - INTERVAL '12 minutes'),
+         ($1, 'Alex Rivera (EMT-P)', 'paramedic', 'EMERGENCY_INTAKE', 'REQUEST', 'CB-3001', '{"urgency": "Critical", "patient": "Priya Sharma", "vitals": "BP 80/50, HR 135"}', '127.0.0.1', NOW() - INTERVAL '5 minutes');`,
+      [coordId]
+    );
   }
 }

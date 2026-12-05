@@ -10,15 +10,7 @@ services:
         value: production
       - key: PORT
         value: "10000"
-      - key: DATABASE_URL
-        fromDatabase:
-          name: carebridge-db
-          property: connectionString
+      - key: USE_EMBEDDED_DB
+        value: "true"
       - key: JWT_SECRET
         generateValue: true
-
-databases:
-  - name: carebridge-db
-    plan: free
-    databaseName: carebridge
-    user: carebridge_user
